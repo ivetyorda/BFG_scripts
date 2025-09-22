@@ -1,0 +1,83 @@
+#Load csv file containing the individual Q data
+getwd()
+setwd("/Users/user/folder")
+
+data <- read.csv("filename.csv")
+data
+df <- data.frame(data)
+df
+
+#Load packages
+library(ggplot2)
+library(dplyr)
+library(RColorBrewer)
+library(tidyr)
+library(scales)
+
+#Set my groups and drop NA values
+colnames(df) <- c("bucket1", "bucket2", " bucket3", "bucket4", "bucket5")
+df_long <- df %>%
+  pivot_longer(cols = everything(), names_to = "Group", values_to = "Probability") %>%
+  drop_na()
+df_long
+
+#Handle the 0 values. log10 plots can't log 0 values...
+df_long$Probability[df_long$Probability <= 0] <- 1e-6
+
+#Bootstrap for the median and show 95% CI
+set.seed(123)
+boot_samples <- replicate(2000, median(sample(df_long$Probability, replace = TRUE)))
+
+median_ci <- function(x, conf = 0.95) {
+  med <- median(x)
+  # Bootstrap CI
+  n <- length(x)
+  alpha <- 1 - conf
+  se <- sd(x)/sqrt(n)  # approximate standard error
+  ci_lower <- med - qnorm(1 - alpha/2) * se
+  ci_upper <- med + qnorm(1 - alpha/2) * se
+  return(c(median = med, lower = ci_lower, upper = ci_upper))
+}
+
+summary_df_long <- df_long %>%
+  group_by(Group) %>%
+  summarise(
+    median_val = median(Probability),
+    lower = median_ci(Probability)[2],
+    upper = median_ci(Probability)[3]
+  )
+
+summary_df_long
+
+desired_order <- c("bucket1", "bucket2", " bucket3", "bucket4", "bucket5")
+df_long <- df_long %>%
+  mutate(Group = factor(Group, levels = desired_order))
+
+summary_df_long <- summary_df_long %>%
+  mutate(Group = factor(Group, levels = desired_order))
+
+
+#Plot the graph
+ggplot(df_long, aes(x = Probability, y = Group)) +
+  geom_point(size = 4, colour = "deepskyblue3", alpha = 0.7) +
+  geom_point(data = summary_df_long,
+             aes(x = median_val, y = Group),
+             colour = "darkred", size = 6, shape =18, fill = "darkred") +
+  geom_errorbarh(data = summary_df_long,
+                 aes(xmin = lower, xmax = upper, y = Group),
+                 height = 0.1, colour = "darkred", linewidth = 0.8, inherit.aes = FALSE) +
+  scale_x_log10(
+    limits = c(1e-6, 1),
+    breaks = c(1e-6, 1e-5, 0.001, 0.01, 0.1, 1),
+    labels = c("0%", "0.01%", "0.1%", "1%", "10%", "100%")
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.minor = element_line(color = "grey90"),
+    axis.title.y = element_blank(),
+    axis.title.x = element_blank(),
+    axis.text.y  = element_text(size = 13, angle = 0, hjust = 1),
+    axis.text.x = element_text(size = 13, angle = 0, hjust = 1),
+    axis.ticks.y = element_blank(),
+    panel.border = element_rect(colour = "grey90", fill = NA, linewidth = 0.5)
+  )
